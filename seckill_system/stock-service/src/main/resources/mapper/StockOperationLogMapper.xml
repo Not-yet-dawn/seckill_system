@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wsj.seckill.stock.mapper.StockOperationLogMapper">
+
+    <insert id="insertBatch">
+        INSERT INTO stock_operation_log (
+            biz_ref_id, order_no, sku_id, amount, operation, source, operator_id, remark, create_time
+        ) VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.bizRefId}, #{item.orderNo}, #{item.skuId}, #{item.amount}, #{item.operation}, #{item.source}, #{item.operatorId}, #{item.remark}, #{item.createTime})
+        </foreach>
+        ON DUPLICATE KEY UPDATE create_time = VALUES(create_time)
+    </insert>
+
+</mapper>

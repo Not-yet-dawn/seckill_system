@@ -1,0 +1,13 @@
+# =========================================================================================================
+# 微服务通用配置文件 - 简化版本
+# =========================================================================================================
+
+# ======== 日志配置 ========
+logging:
+  level:
+    com.wsj.seckill: DEBUG
+    com.alibaba.nacos: INFO
+    org.springframework.cloud: INFO
+    org.apache.dubbo: INFO
+  pattern:
+    console: '%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{50} - %msg%n'

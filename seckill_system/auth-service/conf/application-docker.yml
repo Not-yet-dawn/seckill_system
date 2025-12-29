@@ -1,0 +1,182 @@
+# =========================================================================================================
+# 微服务Docker环境配置文件
+# =========================================================================================================
+
+server:
+  port: 8083
+  tomcat:
+    threads:
+      max: 4000
+      min-spare: 1000
+    max-connections: 100000
+    accept-count: 40000
+    connection-timeout: 5000
+    keep-alive-timeout: 60000
+    max-keep-alive-requests: 1000
+    processor-cache: 1000
+
+spring:
+  application:
+    name: auth-service
+  
+  cloud:
+    nacos:
+      config:
+        server-addr: nacos:8848
+        namespace: public
+        group: DEFAULT_GROUP
+        file-extension: yml
+        username: nacos
+        password: nacos
+        import-check:
+          enabled: false
+      discovery:
+        server-addr: nacos:8848
+        namespace: public
+        group: DEFAULT_GROUP
+        cluster-name: DEFAULT
+        username: nacos
+        password: nacos
+        port: 8083  
+
+  # HTTP 编码
+  http:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+  # 数据库配置
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://mysql:3306/seckill_system?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: root
+    password: 666666
+    hikari:
+      maximum-pool-size: 1000
+      minimum-idle: 200
+      connection-timeout: 5000
+      idle-timeout: 300000
+      max-lifetime: 900000
+      validation-timeout: 3000
+      leak-detection-threshold: 60000
+    
+  # Redis配置
+  data:
+    redis:
+      host: redis
+      port: 6379
+      password: 123456
+      database: 0
+      lettuce:
+        pool:
+          max-active: 2000               # Increased from 1000 (balanced for auth service)
+          max-idle: 600                  # Increased from 300
+          min-idle: 300                  # Increased from 100
+          max-wait: 50ms                 # Reduced from 500ms
+          time-between-eviction-runs: 30s
+        shutdown-timeout: 200ms          # Increased for graceful shutdown
+        cluster:
+          refresh:
+            adaptive: true
+            period: 30s
+      timeout: 2000ms                    # Reduced from 3000ms for better performance
+  
+  # 邮件配置 (QQ邮箱)
+  mail:
+    host: smtp.qq.com
+    port: 465
+    username: 1497677635@qq.com
+    password: ansauowdpzdfjhfe
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          ssl:
+            enable: true
+          socketFactory:
+            port: 465
+            class: javax.net.ssl.SSLSocketFactory
+            fallback: false
+
+# 自定义业务配置
+auth:
+  password:
+    strength: 4
+
+mail:
+  from: 1497677635@qq.com
+  from-name: 秒杀系统
+
+# Dubbo配置
+dubbo:
+  application:
+    name: auth-service
+    register-mode: interface
+    qos-enable: false
+  registry:
+    address: nacos://nacos:8848
+  config-center:
+    protocol: nacos
+    address: nacos:8848
+    check: false
+  metadata-report:
+    protocol: nacos
+    address: nacos:8848
+  protocol:
+    name: dubbo
+    port: 20880
+    threads: 5000
+    iothreads: 128
+  provider:
+    threads: 6000
+    executes: 30000
+  consumer:
+    check: false
+    timeout: 10000
+    retries: 0
+    loadbalance: shortestresponse
+    async: true
+    connections: 1000
+    actives: 20000
+
+# 日志配置
+logging:
+  level:
+    root: WARN
+    com.wsj.seckill: WARN
+    org.springframework: WARN
+    org.apache.dubbo: ERROR
+    org.apache.dubbo.common.config.ConfigurationUtils: ERROR
+    org.apache.dubbo.registry.nacos.NacosRegistry: ERROR
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+
+# ======== 健康检查和监控配置 ========
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: always
+      show-components: always
+  health:
+    redis:
+      enabled: true
+    db:
+      enabled: true
+    diskspace:
+      enabled: true
+    mail:
+      enabled: true
+  metrics:
+    export:
+      prometheus:
+        enabled: true

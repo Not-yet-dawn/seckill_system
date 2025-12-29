@@ -1,0 +1,145 @@
+# =========================================================================================================
+# 库存服务Docker环境配置文件 - QPS优化版本
+# =========================================================================================================
+
+server:
+  port: 8082
+  tomcat:
+    threads:
+      max: 2000                          # 极致优化：增大线程池
+      min-spare: 200                     # 极致优化：增大最小线程
+    max-connections: 20000               # 极致优化：增大最大连接数
+    accept-count: 2000                   # 极致优化：增大接受队列
+    connection-timeout: 3000             # 极致优化：减少连接超时
+    keep-alive-timeout: 15000            # 极致优化：减少保活超时
+    max-keep-alive-requests: 200         # 极致优化：增大保活请求数
+    processor-cache: 500                 # 极致优化：增大处理器缓存
+
+spring:
+  application:
+    name: stock-service
+  
+  cloud:
+    nacos:
+      config:
+        server-addr: nacos:8848
+        namespace: public
+        group: DEFAULT_GROUP
+        file-extension: yml
+        import-check:
+          enabled: false
+      discovery:
+        server-addr: nacos:8848
+        namespace: public
+        group: DEFAULT_GROUP
+        cluster-name: DEFAULT
+        register-enabled: true
+
+  # 数据库配置
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://mysql:3306/seckill_system?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true&cachePrepStmts=true&useServerPrepStmts=true&prepStmtCacheSize=100&prepStmtCacheSqlLimit=2048
+    username: root
+    password: 666666
+    hikari:
+      maximum-pool-size: 500             # 极致优化：增大数据库连接池
+      minimum-idle: 100                  # 极致优化：增大最小空闲连接
+      connection-timeout: 2000           # 极致优化：减少连接超时
+      idle-timeout: 60000                # 极致优化：减少空闲超时
+      max-lifetime: 900000               # 极致优化：减少最大生命周期
+      validation-timeout: 2000           # 极致优化：减少验证超时
+      leak-detection-threshold: 30000    # 极致优化：减少泄漏检测阈值
+    
+  # Redis配置
+  data:
+    redis:
+      host: redis
+      port: 6379
+      password: 123456
+      database: 0
+      lettuce:
+        pool:
+          max-active: 1000               # 极致优化：增大Redis连接池
+          max-idle: 300                  # 极致优化：增大空闲连接
+          min-idle: 200                  # 极致优化：增大最小空闲连接
+          max-wait: 50ms                 # 极致优化：减少等待时间
+          time-between-eviction-runs: 15s # 极致优化：减少清理间隔
+        shutdown-timeout: 100ms          # 极致优化：减少关闭超时
+        cluster:
+          refresh:
+            adaptive: true
+            period: 30s
+      timeout: 1000ms                       # 极致优化：减少Redis超时
+
+# RocketMQ配置
+rocketmq:
+  name-server: ${ROCKETMQ_NAMESRV_ADDR:rocketmq-namesrv:9876}
+  producer:
+    group: seckill-stock-producer-group
+    send-message-timeout: 1000
+    max-message-size: 4194304
+    compress-message-body-threshold: 4096
+    retry-times-when-send-failed: 1
+    retry-times-when-send-async-failed: 1
+    batch-send-size: 1000                # 优化：适配1000用户并发 (原 200)
+    batch-send-interval: 3               # 优化：适配1000用户并发 (原 5)
+  consumer:
+    group: seckill-stock-consumer-group
+    consume-thread-min: 100              # 优化：适配1000用户并发 (原 20)
+    consume-thread-max: 200              # 优化：适配1000用户并发 (原 64)
+    pull-batch-size: 128                 # 优化：适配1000用户并发 (原 32)
+    consume-message-batch-max-size: 64   # 优化：适配1000用户并发 (原 16)
+
+# Dubbo配置
+dubbo:
+  application:
+    name: stock-service
+    register-mode: interface
+    qos-enable: false
+  registry:
+    address: nacos://nacos:8848
+  config-center:
+    protocol: nacos
+    address: nacos:8848
+  metadata-report:
+    protocol: nacos
+    address: nacos:8848
+  protocol:
+    name: dubbo
+    port: 20882
+    serialization: kryo
+    threadpool: eager
+    threads: 1000
+    queues: 1000
+    corethreads: 200
+    iothreads: 16
+  provider:
+    threads: 100                         # 优化：适配单机笔记本 (原 6000)
+    executes: 500                        # 优化：适配单机笔记本 (原 30000)
+  consumer:
+    check: false
+    timeout: 3000                        # 优化：3秒超时 (原 10000)
+    retries: 0
+    loadbalance: shortestresponse
+    async: true
+    connections: 50                      # 优化：适配单机笔记本 (原 1000)
+    actives: 500                         # 优化：适配单机笔记本 (原 20000)
+
+# 线程池配置
+thread-pool:
+  core-pool-size: 50                     # 优化：适配单机笔记本 (原 300)
+  max-pool-size: 100                     # 优化：适配单机笔记本 (原 1200)
+  keep-alive-seconds: 600
+  queue-capacity: 1000                   # 优化：适配单机笔记本 (原 20000)
+
+# 日志配置
+logging:
+  level:
+    root: WARN
+    com.wsj.seckill: INFO
+    org.springframework: WARN
+    org.apache.dubbo: ERROR
+    org.apache.dubbo.common.config.ConfigurationUtils: ERROR
+    org.apache.dubbo.registry.nacos.NacosRegistry: ERROR
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"

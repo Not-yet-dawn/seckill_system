@@ -1,0 +1,504 @@
+services:
+  # ===================== RocketMQ 消息队列（5.3.3版本） =====================
+  rocketmq-namesrv:
+    image: apache/rocketmq:5.3.0
+    container_name: rocketmq-namesrv
+    user: root
+    ports:
+      - "${ROCKETMQ_NAME_SERVER_PORT}:9876"
+    volumes:
+      - rocketmq-namesrv-logs:/home/rocketmq/logs
+    environment:
+      - JAVA_OPT=-server -Xms256m -Xmx256m -Xmn128m -Drocketmq.serialize.type=ROCKETMQ
+    command: sh mqnamesrv
+    healthcheck:
+      test: ["CMD", "bash", "-c", "timeout 1 bash -c 'cat < /dev/null > /dev/tcp/localhost/9876' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - seckill-net
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy: 
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 384M
+        reservations:
+          cpus: "0.1"
+          memory: 256M
+
+  rocketmq-broker:
+    image: apache/rocketmq:5.3.0
+    container_name: rocketmq-broker
+    user: root
+    ports:
+      - "${ROCKETMQ_BROKER_PORT}:10911"
+      - "10909:10909"
+    volumes:
+      - ./conf/rocketmq/broker.conf:/home/rocketmq/conf/broker.conf
+      - rocketmq-broker-logs:/home/rocketmq/logs
+      - rocketmq-broker-data:/home/rocketmq/store
+    environment:
+      - NAMESRV_ADDR=rocketmq-namesrv:9876
+      - JAVA_OPT=-server -Xms${ROCKETMQ_XMS} -Xmx${ROCKETMQ_XMX} -Xmn1024m -XX:MaxDirectMemorySize=4096m -XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Drocketmq.serialize.type=ROCKETMQ -Drocketmq.client.rpcTimeout=30000 -Dcom.rocketmq.sendMessageWithVIPChannel=false -Drocketmq.broker.diskSpaceWarningLevelRatio=0.95 -Drocketmq.broker.diskSpaceCleanForciblyRatio=0.85 -Drocketmq.broker.scheduleMessageEnable=true
+    command: ["sh", "mqbroker", "-c", "/home/rocketmq/conf/broker.conf"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "timeout 1 bash -c 'cat < /dev/null > /dev/tcp/localhost/10911' || exit 1"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 90s
+    networks:
+      - seckill-net
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    depends_on:
+      rocketmq-namesrv:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1536M
+        reservations:
+          cpus: "0.5"
+          memory: 1280M
+    # 添加优雅关闭配置
+    stop_grace_period: 30s
+    stop_signal: SIGTERM
+
+  # ===================== MySQL 单例数据库 =====================
+  mysql:
+    image: mysql:8.0.33
+    container_name: mysql
+    command: [
+      "--character-set-server=utf8mb4",
+      "--collation-server=utf8mb4_unicode_ci",
+      "--default-authentication-plugin=mysql_native_password",
+      "--skip-character-set-client-handshake",
+      "--innodb-buffer-pool-size=512M",
+      "--innodb-redo-log-capacity=128M",
+      "--innodb-log-buffer-size=16M",
+      "--innodb-flush-log-at-trx-commit=2",
+      "--innodb-write-io-threads=8",
+      "--innodb-read-io-threads=8",
+      "--max-connections=2000",
+      "--skip-name-resolve",
+      "--innodb-flush-method=O_DIRECT",
+      "--innodb-io-capacity=2000",
+      "--innodb-io-capacity-max=4000",
+      "--table-open-cache=2000",
+      "--thread-cache-size=64",
+
+      "--tmp-table-size=64M",
+      "--max-heap-table-size=64M",
+      "--sort-buffer-size=2M",
+      "--read-buffer-size=1M",
+      "--read-rnd-buffer-size=2M",
+      "--join-buffer-size=2M",
+      "--innodb-thread-concurrency=16",
+      "--innodb-lock-wait-timeout=50"
+    ]
+    ports:
+      - "${MYSQL_MASTER_PORT}:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-666666}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-seckill_system}
+      TZ: ${TZ:-Asia/Shanghai}
+      MYSQL_USER: nacos
+      MYSQL_PASSWORD: 666666
+    volumes:
+      - ./conf/mysql/my.cnf:/etc/mysql/conf.d/my.cnf
+      - ./conf/mysql/nacos-db.sql:/docker-entrypoint-initdb.d/1-nacos-db.sql
+      - ./conf/mysql/seckill-db.sql:/docker-entrypoint-initdb.d/2-seckill-db.sql
+      - ./conf/mysql/seckill-full-data.sql:/docker-entrypoint-initdb.d/3-seckill-full-data.sql
+      - ./conf/mysql/init-users.sql:/docker-entrypoint-initdb.d/4-init-users.sql
+      - mysql-data:/var/lib/mysql
+      - mysql-logs:/var/log/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p666666"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - seckill-net
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+        reservations:
+          cpus: "0.25"
+          memory: 256M
+
+  # ===================== Nacos 服务注册中心 =====================
+  nacos:
+    image: nacos/nacos-server:v2.3.2
+    container_name: nacos
+    ports:
+      - "${NACOS_PORT}:8848"
+      - "9848:9848"
+      - "9849:9849"
+    environment:
+      - MODE=standalone
+      - SPRING_DATASOURCE_PLATFORM=mysql
+      - MYSQL_SERVICE_HOST=mysql
+      - MYSQL_SERVICE_DB_NAME=nacos_config
+      - MYSQL_SERVICE_PORT=3306
+      - MYSQL_SERVICE_USER=root
+      - MYSQL_SERVICE_PASSWORD=666666
+      - MYSQL_SERVICE_DB_PARAM=characterEncoding=utf8&connectTimeout=1000&socketTimeout=3000&autoReconnect=true&useUnicode=true&useSSL=false&serverTimezone=UTC
+      - NACOS_AUTH_ENABLE=false
+      - JVM_XMS=${NACOS_JVM_XMS}
+      - JVM_XMX=${NACOS_JVM_XMX}
+      - USE_G1GC=y
+      - PREFER_HOST_MODE=hostname
+    volumes:
+      - nacos-logs:/home/nacos/logs
+      - nacos-data:/home/nacos/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8848/nacos/index.html"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    networks:
+      - seckill-net
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1024M
+        reservations:
+          cpus: "0.25"
+          memory: 512M
+
+  # ===================== Redis 缓存 =====================
+  redis:
+    image: redis:7.2.4
+    container_name: redis
+    command: >
+      redis-server /etc/redis/redis.conf
+      --maxmemory 64mb
+      --maxmemory-policy allkeys-lru
+      --appendonly no
+      --save ""
+      --lazyfree-lazy-eviction yes
+      --lazyfree-lazy-expire yes
+      --lazyfree-lazy-server-del yes
+      --tcp-backlog 65535
+      --maxclients 100000              # 极致优化：增大最大客户端数
+      --tcp-keepalive 60               # 极致优化：启用TCP keepalive
+      --timeout 0                      # 极致优化：禁用客户端超时
+      --io-threads 8                   # 极致优化：启用IO多线程
+      --io-threads-do-reads yes        # 极致优化：读操作也使用多线程
+    ports:
+      - "${REDIS_PORT}:6379"
+    volumes:
+      - ./conf/redis/redis.conf:/etc/redis/redis.conf
+      - redis-data:/data
+      - redis-logs:/var/log/redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "123456", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - seckill-net
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    sysctls:
+      - net.core.somaxconn=65535
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 96M
+        reservations:
+          cpus: "0.1"
+          memory: 64M
+
+  # ===================== 网关服务 =====================
+  gateway-service:
+    container_name: gateway-service
+    build:
+      context: ./gateway-service
+      dockerfile: Dockerfile
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - ROCKETMQ_NAMESRV_ADDR=rocketmq-namesrv:9876
+      - JAVA_OPTS=-Xms${JAVA_XMS} -Xmx${JAVA_XMX} ${JAVA_OPTS_JDK21}
+    networks:
+      - seckill-net
+    volumes:
+      - ./gateway-service/conf/application-docker.yml:/app/config/application-docker.yml
+      - gateway-logs:/app/logs
+    restart: unless-stopped
+    depends_on:
+      nacos:
+        condition: service_healthy
+      rocketmq-broker:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: "4.0"                    # 极致优化：增大CPU限制
+          memory: 1024M                  # 极致优化：增大内存限制
+        reservations:
+          cpus: "1.0"
+          memory: 768M
+
+  # ===================== 认证服务 =====================
+  auth-service:
+    container_name: auth-service
+    build:
+      context: ./auth-service
+      dockerfile: Dockerfile
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - DUBBO_PROTOCOL_PORT=20880
+      - ROCKETMQ_NAMESRV_ADDR=rocketmq-namesrv:9876
+      - JAVA_OPTS=-Xms${JAVA_XMS} -Xmx${JAVA_XMX} ${JAVA_OPTS_JDK21}
+    networks:
+      - seckill-net
+    volumes:
+      - ./auth-service/conf/application-docker.yml:/app/config/application-docker.yml
+      - auth-logs:/app/logs
+    restart: unless-stopped
+    depends_on:
+      nacos:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 640M
+        reservations:
+          cpus: "0.25"
+          memory: 512M
+
+  # ===================== 订单服务 =====================
+  order-service:
+    container_name: order-service
+    build:
+      context: ./order-service
+      dockerfile: Dockerfile
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - DUBBO_PROTOCOL_PORT=20881
+      - ROCKETMQ_NAMESRV_ADDR=rocketmq-namesrv:9876
+      - JAVA_OPTS=-Xms${JAVA_XMS} -Xmx${JAVA_XMX} ${JAVA_OPTS_JDK21}
+    networks:
+      - seckill-net
+    volumes:
+      - ./order-service/conf/application-docker.yml:/app/config/application-docker.yml
+      - ./order-service/src/main/resources/lua:/app/config/lua
+      - order-logs:/app/logs
+    restart: unless-stopped
+    depends_on:
+      nacos:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rocketmq-broker:
+        condition: service_healthy
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: "4.0"                    # 极致优化：增大CPU限制
+          memory: 1024M                  # 极致优化：增大内存限制
+        reservations:
+          cpus: "1.0"
+          memory: 768M
+
+  # ===================== 库存服务 =====================
+  stock-service:
+    container_name: stock-service
+    build:
+      context: ./stock-service
+      dockerfile: Dockerfile
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - DUBBO_PROTOCOL_PORT=20891
+      - ROCKETMQ_NAMESRV_ADDR=rocketmq-namesrv:9876
+      - JAVA_OPTS=-Xms${JAVA_XMS} -Xmx${JAVA_XMX} ${JAVA_OPTS_JDK21}
+    networks:
+      - seckill-net
+    volumes:
+      - ./stock-service/conf/application-docker.yml:/app/config/application-docker.yml
+      - stock-logs:/app/logs
+    restart: unless-stopped
+    depends_on:
+      nacos:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rocketmq-broker:
+        condition: service_healthy
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: "4.0"                    # 极致优化：增大CPU限制
+          memory: 1024M                  # 极致优化：增大内存限制
+        reservations:
+          cpus: "1.0"
+          memory: 768M
+
+  # ===================== 支付服务 =====================
+  payment-service:
+    container_name: payment-service
+    build:
+      context: ./payment-service
+      dockerfile: Dockerfile
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - DUBBO_PROTOCOL_PORT=20892
+      - ROCKETMQ_NAMESRV_ADDR=rocketmq-namesrv:9876
+      - JAVA_OPTS=-Xms${JAVA_XMS} -Xmx${JAVA_XMX} ${JAVA_OPTS_JDK21}
+    networks:
+      - seckill-net
+    volumes:
+      - ./payment-service/conf/application-docker.yml:/app/config/application-docker.yml
+      - payment-logs:/app/logs
+    restart: unless-stopped
+    depends_on:
+      nacos:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rocketmq-broker:
+        condition: service_healthy
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 640M
+        reservations:
+          cpus: "0.25"
+          memory: 512M
+
+  # ===================== Nginx 负载均衡 =====================
+  nginx:
+    image: nginx:1.25.3
+    container_name: nginx
+    ports:
+      - "${NGINX_PORT}:80"
+    volumes:
+      - ./conf/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./frontend/dist:/usr/share/nginx/html:ro
+      - nginx-logs:/var/log/nginx
+    networks:
+      - seckill-net
+    restart: unless-stopped
+    depends_on:
+      gateway-service:
+        condition: service_started
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 256M
+        reservations:
+          cpus: "0.25"
+          memory: 128M
+
+networks:
+  seckill-net:
+    name: seckill-net
+    driver: bridge
+
+volumes:
+  mysql-data:
+  mysql-logs:
+  redis-data:
+  redis-logs:
+  rocketmq-namesrv-logs:
+  rocketmq-broker-data:
+  rocketmq-broker-logs:
+  nacos-logs:
+  nacos-data:
+  gateway-logs:
+  auth-logs:
+  order-logs:
+  stock-logs:
+  payment-logs:
+  nginx-logs:

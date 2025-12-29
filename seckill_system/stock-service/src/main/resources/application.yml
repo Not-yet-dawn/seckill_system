@@ -1,0 +1,189 @@
+# =========================================================================================================
+# 库存服务应用配置文件 - 简化版本（使用common模块通用配置）
+# =========================================================================================================
+
+server:
+  port: 8082
+  tomcat:
+    threads:
+      max: 200                           # 优化：适配单机笔记本 (原 4000)
+      min-spare: 50                      # 优化：适配单机笔记本 (原 1000)
+    max-connections: 5000                # 优化：适配单机笔记本 (原 100000)
+    accept-count: 500                    # 优化：适配单机笔记本 (原 40000)
+    connection-timeout: 5000
+    keep-alive-timeout: 30000            # 优化：30秒超时 (原 60000)
+    max-keep-alive-requests: 100         # 优化：适配单机笔记本 (原 1000)
+    processor-cache: 200                 # 优化：适配单机笔记本 (原 1000)
+
+spring:
+  application:
+    name: stock-service
+  config:
+    import:
+      - optional:nacos:stock-service.yml
+  profiles:
+    active: docker
+  main:
+    allow-bean-definition-overriding: true
+  cloud:
+    nacos:
+      server-addr: nacos:8848
+      discovery:
+        server-addr: nacos:8848
+        namespace: public
+        group: DEFAULT_GROUP
+        cluster-name: DEFAULT
+        register-enabled: true
+        metadata:
+          version: 1.0.0
+          service-type: stock
+      config:
+        server-addr: nacos:8848
+        namespace: public
+        group: DEFAULT_GROUP
+        file-extension: yml
+        import-check:
+          enabled: false
+  # 数据库个性化配置
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://mysql:3306/seckill_system?useUnicode=true&characterEncoding=UTF-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true&cachePrepStmts=true&useServerPrepStmts=true&prepStmtCacheSize=100&prepStmtCacheSqlLimit=2048
+    username: root
+    password: 666666
+    hikari:
+      maximum-pool-size: 200             # 提升：增加连接池大小
+      minimum-idle: 50                   # 提升：保持更多空闲连接
+      connection-timeout: 3000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      validation-timeout: 3000
+      leak-detection-threshold: 60000
+      pool-name: StockServiceHikariCP
+  
+  # Redis个性化配置
+  data:
+    redis:
+      host: redis
+      port: 6379
+      password: 123456
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 1000               # 提升：增加 Redis 并发连接
+          max-idle: 500
+          min-idle: 200
+          max-wait: 100ms
+          time-between-eviction-runs: 30s
+        shutdown-timeout: 200ms
+        cluster:
+          refresh:
+            adaptive: true
+            period: 30s
+  redis:
+    host: redis
+    port: 6379
+    password: 123456
+    timeout: 2000ms
+    lettuce:
+      pool:
+        max-active: 200                  # 优化：适配单机笔记本 (原 6000)
+        max-idle: 100                    # 优化：适配单机笔记本 (原 1500)
+        min-idle: 50                     # 优化：适配单机笔记本 (原 800)
+        max-wait: 100ms                  # 优化：100ms超时 (原 50ms)
+        time-between-eviction-runs: 30s
+      shutdown-timeout: 200ms
+
+# ======== RocketMQ 配置 ========
+rocketmq:
+  name-server: ${ROCKETMQ_NAMESRV_ADDR:rocketmq-namesrv:9876}
+  producer:
+    group: seckill-stock-producer-group
+    send-message-timeout: 10000        # 提升：增加发送超时时间
+    retry-times-when-send-failed: 3     # 提升：增加重试次数
+    retry-times-when-send-async-failed: 3
+    vip-channel-enabled: false
+    max-message-size: 4194304
+    compress-message-body-threshold: 4096
+    retry-next-server: true            # 提升：发送失败重试下一个broker
+  consumer:
+    group: seckill-stock-consumer-group
+    vip-channel-enabled: false
+    delay-level-when-next-consume: 0
+    consume-timeout: 15
+    consume-thread-min: 20               # 优化：适配单机笔记本 (原 100)
+    consume-thread-max: 64               # 优化：适配单机笔记本 (原 500)
+    pull-batch-size: 32                  # 优化：适配单机笔记本 (原 256)
+    consume-message-batch-max-size: 16   # 优化：适配单机笔记本 (原 128)
+
+# ======== Redisson配置 ========
+redisson:
+  single:
+    address: redis://redis:6379
+    password: 123456
+
+# ======== 日志配置 ========
+logging:
+  level:
+    root: WARN
+    com.wsj.seckill: INFO
+    org.springframework: WARN
+    org.springframework.data.redis: WARN
+    org.springframework.boot.autoconfigure: WARN
+    org.apache.dubbo: WARN
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+
+# Dubbo Configuration
+dubbo:
+  application:
+    name: stock-service
+  registry:
+    address: nacos://nacos:8848?username=nacos&password=nacos
+    group: DEFAULT_GROUP
+    parameters:
+      namespace: public
+  protocol:
+    name: dubbo
+    port: ${DUBBO_PROTOCOL_PORT:20891}
+    threadpool: eager
+    threads: 1000
+    queues: 1000
+    corethreads: 200
+  provider:
+    timeout: 3000
+    retries: 0
+    filter: "-exception"
+  consumer:
+    check: false
+    timeout: 3000
+    retries: 0
+
+# ======== 线程池配置 ========
+thread-pool:
+  core-pool-size: 50                     # 优化：适配单机笔记本 (原 300)
+  max-pool-size: 100                     # 优化：适配单机笔记本 (原 1200)
+  keep-alive-seconds: 600
+  queue-capacity: 1000                   # 优化：适配单机笔记本 (原 20000)
+
+# ======== 健康检查和监控配置 ========
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: always
+      show-components: always
+  health:
+    redis:
+      enabled: true
+    db:
+      enabled: true
+    diskspace:
+      enabled: true
+  metrics:
+    export:
+      prometheus:
+        enabled: true

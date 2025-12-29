@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wsj.seckill.order.mapper.SeckillCompensationMapper">
+
+    <insert id="insertBatch">
+        INSERT INTO seckill_compensation (
+            id, order_no, sku_id, user_id, compensation_type, status, compensation_data, create_time, update_time
+        ) VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.id}, #{item.orderNo}, #{item.skuId}, #{item.userId}, #{item.compensationType}, #{item.status}, #{item.compensationData}, #{item.createTime}, #{item.updateTime})
+        </foreach>
+        ON DUPLICATE KEY UPDATE update_time = VALUES(update_time)
+    </insert>
+
+</mapper>

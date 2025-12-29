@@ -1,0 +1,8 @@
+spring:
+  application:
+    name: payment-service
+  config:
+    import:
+      - optional:nacos:payment-service.yml
+  profiles:
+    active: docker

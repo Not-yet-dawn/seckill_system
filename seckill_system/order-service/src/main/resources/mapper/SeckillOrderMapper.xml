@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wsj.seckill.order.mapper.SeckillOrderMapper">
+
+    <insert id="insertBatch">
+        INSERT INTO seckill_order (
+            order_no, user_id, sku_id, activity_id, price, quantity, total_amount, status, create_time, update_time
+        ) VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.orderNo}, #{item.userId}, #{item.skuId}, #{item.activityId}, #{item.price}, #{item.quantity}, #{item.totalAmount}, #{item.status}, #{item.createTime}, #{item.updateTime})
+        </foreach>
+        ON DUPLICATE KEY UPDATE update_time = VALUES(update_time)
+    </insert>
+
+    <select id="selectBatchByOrderNos" resultType="com.wsj.seckill.order.entity.SeckillOrder">
+        SELECT order_no, user_id, sku_id, activity_id, price, quantity, total_amount, status, create_time, update_time 
+        FROM seckill_order
+        WHERE order_no IN
+        <foreach collection="orderNos" item="orderNo" open="(" separator="," close=")">
+            #{orderNo}
+        </foreach>
+        ORDER BY create_time DESC
+    </select>
+
+</mapper>

@@ -1,0 +1,291 @@
+server:
+  port: 8080
+  netty:
+    connection-timeout: 3000             # 优化：减少连接超时
+    max-connections: 20000               # 极致优化：增大连接数
+    worker-count: 32                     # 极致优化：充分利用 16 核 (2倍)
+    boss-count: 8                        # 极致优化：增加boss线程
+  compression:
+    enabled: true
+    mime-types: text/html,text/xml,text/plain,text/css,text/javascript,application/javascript,application/json,application/xml
+    min-response-size: 1024              # 优化：降低压缩阈值
+
+spring:
+  application:
+    name: gateway-service
+  cloud:
+    gateway:
+      httpclient:
+        connect-timeout: 3000            # 极致优化：减少连接超时
+        response-timeout: 15s            # 极致优化：减少响应超时
+        pool:
+          type: elastic
+          max-connections: 5000          # 极致优化：增大连接池
+          max-idle-time: 15s             # 极致优化：减少空闲时间
+          acquire-timeout: 3000          # 极致优化：减少获取超时
+      discovery:- optional:nacos:gateway-service.yml
+  profiles:
+    active: docker
+  main:
+    web-application-type: reactive
+    allow-bean-definition-overriding: true
+  
+  # LoadBalancer Cache
+  cache:
+    type: caffeine
+    caffeine:
+      spec: expireAfterWrite=60s,initialCapacity=100,maximumSize=1000
+  
+  # 禁用数据库自动配置
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration
+      - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
+      - org.springframework.boot.autoconfigure.jdbc.XADataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.sql.init.SqlInitializationAutoConfiguration
+      - com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration
+  
+  # Database Configuration (from common config) - Removed for Gateway (Reactive)
+  # datasource:
+  #   driver-class-name: com.mysql.cj.jdbc.Driver
+  #   url: jdbc:mysql://mysql-seckill:3306/seckill_db?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=true&serverTimezone=GMT%2B8
+  #   username: root
+  #   password: root123456
+  #   hikari:
+  #     maximum-pool-size: 20
+  #     minimum-idle: 5
+  #     connection-timeout: 30000
+  #     idle-timeout: 600000
+  #     max-lifetime: 1800000
+
+  # Redis Configuration (from common config) - Updated for Spring Boot 3.2
+  data:
+    redis:
+      host: redis
+      port: 6379
+      password: 123456
+      timeout: 1000ms                   # 极致优化：减少超时时间
+      lettuce:
+        pool:
+          max-active: 500                # 极致优化：增大Redis连接池
+          max-wait: 50ms                 # 极致优化：减少等待时间
+          max-idle: 200                  # 极致优化：增大空闲连接
+          min-idle: 100                  # 极致优化：增大最小空闲连接
+          time-between-eviction-runs: 15s # 极致优化：减少清理间隔
+        shutdown-timeout: 100ms          # 极致优化：减少关闭超时
+        cluster:
+          refresh:
+            adaptive: true
+            period: 15s                  # 极致优化：减少刷新间隔
+
+  # Redis配置（用于限流）
+  redis:
+    host: redis
+    port: 6379
+    password: 123456
+    database: 1
+    timeout: 2000ms
+    lettuce:
+        pool:
+          max-active: 200                # 优化：适配单机笔记本 (原 4000)
+          max-wait: 100ms                # 优化：100ms超时 (原 50ms)
+          max-idle: 100                  # 优化：适配单机笔记本 (原 1000)
+          min-idle: 50                   # 优化：适配单机笔记本 (原 500)
+          time-between-eviction-runs: 30s
+        shutdown-timeout: 200ms
+  
+# ======== RocketMQ 配置 ========
+rocketmq:
+  name-server: ${ROCKETMQ_NAMESRV_ADDR:rocketmq-namesrv:9876}
+  producer:
+    group: seckill-producer-group
+    send-message-timeout: 1000
+    retry-times-when-send-failed: 3
+    vip-channel-enabled: false
+    max-message-size: 4194304
+    compress-message-body-threshold: 4096
+    batch-send-size: 10000
+    batch-send-interval: 2
+
+  # MyBatis Configuration (from common config) - Removed for Gateway (Reactive)
+  # mybatis:
+  #   configuration:
+  #     map-underscore-to-camel-case: true
+  #     log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  #   mapper-locations: classpath:mapper/*.xml
+  
+  # Cloud Configuration
+  cloud:
+    nacos:
+      server-addr: nacos:8848
+      discovery:
+        server-addr: nacos:8848
+        namespace: public
+        group: DEFAULT_GROUP
+        cluster-name: DEFAULT
+        register-enabled: true
+        metadata:
+          version: 1.0.0
+      config:
+        server-addr: nacos:8848
+        namespace: public
+        group: DEFAULT_GROUP
+        file-extension: yml
+        refresh-enabled: true
+    sentinel:
+      transport:
+        dashboard: nacos:8080
+        port: 8719
+      datasource:
+        ds1:
+          nacos:
+            server-addr: nacos:8848
+            data-id: gateway-sentinel-rules
+            group-id: SENTINEL_GROUP
+            data-type: json
+            rule-type: flow
+    gateway:
+      discovery:
+        locator:
+          enabled: true
+          lower-case-service-id: true
+      # 全局过滤器配置
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials
+      
+      # 路由配置
+      routes:
+        # 认证服务路由
+        - id: auth-service
+          uri: lb://auth-service
+          predicates:
+            - Path=/auth/**
+        
+        # 订单服务路由
+        - id: order-service
+          uri: lb://order-service
+          predicates:
+            - Path=/order/**
+        
+        # 库存服务路由
+        - id: stock-service
+          uri: lb://stock-service
+          predicates:
+            - Path=/stock/**
+        
+        # 秒杀活动路由
+        - id: seckill-activity
+          uri: lb://order-service
+          predicates:
+            - Path=/seckill/**
+          filters:
+            - RewritePath=/seckill/(?<segment>.*), /$\{segment}
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 10000   # 极致优化：进一步增大限流速率
+                redis-rate-limiter.burstCapacity: 20000   # 极致优化：进一步增大突发容量
+                redis-rate-limiter.requestedTokens: 1
+            - name: Sentinel
+              args:
+                resource: seckill_api
+                fallback:
+                  mode: response
+                  response-status: 429
+                  response-body: '{"code":429,"message":"秒杀请求过于频繁，请稍后再试"}'
+
+        # 支付服务路由
+        - id: payment-service
+          uri: lb://payment-service
+          predicates:
+            - Path=/payment/**
+      
+# Dubbo Configuration
+dubbo:
+  application:
+    name: gateway-service
+  registry:
+    address: nacos://nacos:8848?username=nacos&password=nacos
+    group: DEFAULT_GROUP
+    parameters:
+      namespace: public
+  consumer:
+    check: false
+    timeout: 3000
+    connections: 100 # 增加 Dubbo 连接数
+    payload: 8388608 # 增加传输载荷大小
+  protocol:
+    name: dubbo
+    port: -1
+    threadpool: eager
+    threads: 500
+    queues: 1000
+
+# Server Configuration
+server:
+  port: 8080
+  netty:
+    connection-timeout: 5s
+    idle-timeout: 60s
+  http2:
+    enabled: false # 暂时关闭 HTTP/2 以防 Nginx 兼容性问题
+
+# Logging Configuration
+logging:
+  level:
+    root: WARN
+    com.wsj.seckill: INFO
+    org.springframework.cloud.gateway: WARN
+    org.springframework.http.server.reactive: WARN
+    org.springframework.web.reactive: WARN
+    reactor.netty: WARN
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+
+# Business Configuration
+seckill:
+  # Rate Limit Configuration
+  rate-limit:
+    enabled: true
+    requests-per-second: 2000            # 优化：适配单机笔记本 (原 5000)
+  
+  # Timeout Configuration
+  timeout:
+    db-query: 5000
+    redis-operation: 1000
+    mq-send: 3000
+  
+  # Retry Configuration
+  retry:
+    max-attempts: 3
+    backoff-delay: 1000
+
+# Auth whitelist (for stress testing without Authorization header)
+auth:
+  white-list:
+    - /order/ping
+    - /auth/login
+    - /seckill/
+
+# ======== 健康检查和监控配置 ========
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,gateway
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: always
+      show-components: always
+    gateway:
+      enabled: true
+  health:
+    redis:
+      enabled: true
+    diskspace:
+      enabled: true
+  metrics:
+    export:
+      prometheus:
+        enabled: true

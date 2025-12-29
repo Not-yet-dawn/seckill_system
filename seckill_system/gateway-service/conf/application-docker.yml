@@ -1,0 +1,182 @@
+# =========================================================================================================
+# 网关服务Docker环境配置文件 - QPS优化版本
+# =========================================================================================================
+
+server:
+  port: 8080
+  netty:
+    connection-timeout: 2000
+    max-connections: 5000                # 优化：适配单机笔记本 (原 100000)
+    worker-count: 8                      # 优化：适配单机笔记本 (原 512)
+    boss-count: 2                        # 优化：适配单机笔记本 (原 32)
+
+# 认证配置
+auth:
+  whiteList:
+    - /auth/login
+    - /auth/register
+    - /auth/send-email-code
+    - /order/ping
+    - /favicon.ico
+    - /seckill/
+
+# Spring配置
+spring:
+  main:
+    web-application-type: reactive
+    allow-bean-definition-overriding: true
+  
+  # 禁用数据库自动配置
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration
+      - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
+      - org.springframework.boot.autoconfigure.jdbc.XADataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.sql.init.SqlInitializationAutoConfiguration
+      - com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration
+
+  # HTTP 编码
+  http:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+  cloud:
+    nacos:
+      config:
+        server-addr: nacos:8848
+        namespace: public
+        group: DEFAULT_GROUP
+        file-extension: yml
+        import-check:
+          enabled: false
+      discovery:
+        server-addr: nacos:8848
+        namespace: public
+        group: DEFAULT_GROUP
+        cluster-name: DEFAULT
+        register-enabled: true
+    
+    gateway:
+      discovery:
+        locator:
+          enabled: false
+          lower-case-service-id: true
+      # 全局过滤器配置
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials
+      
+      # 路由配置
+      routes:
+        # 认证服务路由
+        - id: auth-service
+          uri: lb://auth-service
+          predicates:
+            - Path=/auth/**
+        
+        # 订单服务路由
+        - id: order-service
+          uri: lb://order-service
+          predicates:
+            - Path=/order/**
+        
+        # 库存服务路由
+        - id: stock-service
+          uri: lb://stock-service
+          predicates:
+            - Path=/stock/**
+        
+        # 秒杀活动路由
+        - id: seckill-activity
+          uri: lb://order-service
+          predicates:
+            - Path=/seckill/**
+          filters:
+            - RewritePath=/seckill/(?<segment>.*), /${segment}
+
+        # 支付服务路由
+        - id: payment-service
+          uri: lb://payment-service
+          predicates:
+            - Path=/payment/**
+      
+      # 网关超时配置
+      httpclient:
+          connect-timeout: 2000
+          response-timeout: 10s
+          pool:
+            type: elastic
+            max-connections: 500         # 优化：适配单机笔记本 (原 20000)
+            acquire-timeout: 2000
+            max-idle-time: 20s
+
+  # Redis配置 (限流使用)
+  data:
+    redis:
+      host: redis
+      port: 6379
+      password: 123456
+      database: 0
+      lettuce:
+        pool:
+          max-active: 200                # 优化：适配单机笔记本 (原 2000)
+          max-idle: 100                  # 优化：适配单机笔记本 (原 600)
+          min-idle: 50                   # 优化：适配单机笔记本 (原 300)
+          max-wait: 100ms                # 优化：100ms超时 (原 50ms)
+          time-between-eviction-runs: 30s
+        shutdown-timeout: 200ms
+        cluster:
+          refresh:
+            adaptive: true
+            period: 30s
+      timeout: 2000ms
+
+# Dubbo Configuration
+dubbo:
+  application:
+    name: gateway-service
+    register-mode: interface
+    qos-enable: false
+  registry:
+    address: nacos://nacos:8848
+  config-center:
+    protocol: nacos
+    address: nacos:8848
+  metadata-report:
+    protocol: nacos
+    address: nacos:8848
+  protocol:
+    name: dubbo
+    port: -1
+  consumer:
+    check: false
+    timeout: 3000                        # 优化：3秒超时 (原 10000)
+    retries: 0
+    loadbalance: shortestresponse
+    async: true
+    connections: 50                      # 优化：适配单机笔记本 (原 1000)
+    actives: 500                         # 优化：适配单机笔记本 (原 20000)
+    threads: 100                         # 优化：适配单机笔记本 (原 5000)
+
+# 业务配置
+seckill:
+  # 限流配置
+  rate-limit:
+    enabled: true
+    default-permits: 2000                # 优化：适配单机笔记本 (原 1000000)
+
+# 日志配置
+logging:
+  level:
+    root: WARN
+    com.wsj.seckill: INFO
+    org.springframework: WARN
+    org.springframework.cloud.gateway: WARN
+    org.apache.dubbo: ERROR
+    org.apache.dubbo.common.config.ConfigurationUtils: ERROR
+    org.apache.dubbo.registry.nacos.NacosRegistry: ERROR
+    reactor.netty: WARN
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"

@@ -1,0 +1,155 @@
+# =========================================================================================================
+# 支付服务Docker环境配置文件
+# =========================================================================================================
+
+server:
+  port: 8084
+  tomcat:
+    threads:
+      max: 4000
+      min-spare: 1000
+    max-connections: 100000
+    accept-count: 40000
+    connection-timeout: 5000
+    keep-alive-timeout: 60000
+    max-keep-alive-requests: 1000
+    processor-cache: 1000
+
+# Nacos配置
+spring:
+  application:
+    name: payment-service
+  cloud:
+    nacos:
+      config:
+        server-addr: nacos:8848
+        namespace: public
+        group: DEFAULT_GROUP
+        file-extension: yml
+        username: nacos
+        password: nacos
+        import-check:
+          enabled: false
+      discovery:
+        server-addr: nacos:8848
+        namespace: public
+        group: DEFAULT_GROUP
+        cluster-name: DEFAULT
+        username: nacos
+        password: nacos
+        port: 8084 # 显式指定服务发现端口为HTTP端口
+
+  # 数据库配置
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://mysql:3306/seckill_system?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: root
+    password: 666666
+    hikari:
+      maximum-pool-size: 1000
+      minimum-idle: 200
+      connection-timeout: 5000
+      idle-timeout: 300000
+      max-lifetime: 900000
+      validation-timeout: 3000
+      leak-detection-threshold: 60000
+    
+  # Redis配置
+  data:
+    redis:
+      host: redis
+      port: 6379
+      password: 123456
+      database: 0
+      lettuce:
+        pool:
+          max-active: 3000               # Increased from 2000 (balanced for payment service)
+          max-idle: 800                  # Increased from 500
+          min-idle: 400                  # Increased from 200
+          max-wait: 50ms                 # Reduced from 200ms
+          time-between-eviction-runs: 30s
+        shutdown-timeout: 200ms          # Increased for graceful shutdown
+        cluster:
+          refresh:
+            adaptive: true
+            period: 30s
+      timeout: 2000ms                    # Reduced from 3000ms for better performance
+
+# RocketMQ配置
+rocketmq:
+  name-server: ${ROCKETMQ_NAMESRV_ADDR:rocketmq-namesrv:9876}
+  producer:
+    group: seckill-payment-producer-group
+    send-message-timeout: 1000
+    retry-times-when-send-failed: 2
+    retry-times-when-send-async-failed: 2
+    max-message-size: 4194304
+    compress-message-body-threshold: 4096
+    batch-send-size: 10000
+    batch-send-interval: 2
+
+# Dubbo配置
+dubbo:
+  application:
+    name: payment-service
+    register-mode: interface
+    qos-enable: false
+  registry:
+    address: nacos://nacos:8848
+  config-center:
+    protocol: nacos
+    address: nacos:8848
+  metadata-report:
+    protocol: nacos
+    address: nacos:8848
+  protocol:
+    name: dubbo
+    port: 20884
+    threads: 5000
+    iothreads: 128
+  provider:
+    threads: 6000
+    executes: 30000
+  consumer:
+    check: false
+    timeout: 10000
+    retries: 0
+    loadbalance: shortestresponse
+    async: true
+    connections: 1000
+    actives: 20000
+
+# 日志配置
+logging:
+  level:
+    root: WARN
+    com.wsj.seckill: INFO
+    org.springframework: WARN
+    org.apache.dubbo: ERROR
+    org.apache.dubbo.common.config.ConfigurationUtils: ERROR
+    org.apache.dubbo.registry.nacos.NacosRegistry: ERROR
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{50} - %msg%n"
+
+# ======== 健康检查和监控配置 ========
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: always
+      show-components: always
+  health:
+    redis:
+      enabled: true
+    db:
+      enabled: true
+    diskspace:
+      enabled: true
+  metrics:
+    export:
+      prometheus:
+        enabled: true

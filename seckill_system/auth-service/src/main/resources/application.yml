@@ -1,0 +1,124 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: auth-service
+  config:
+    import:
+      - optional:nacos:auth-service.yml
+  profiles:
+    active: docker
+  
+  # 数据库配置
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://mysql:3306/seckill_system?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: root
+    password: 666666
+    hikari:
+      maximum-pool-size: 500
+      minimum-idle: 100
+      connection-timeout: 10000
+      idle-timeout: 300000
+      max-lifetime: 900000
+      leak-detection-threshold: 60000
+
+  # Redis配置
+  data:
+    redis:
+      host: redis
+      port: 6379
+      password: 123456
+      database: 0
+      lettuce:
+        pool:
+          max-active: 1000
+          max-idle: 300
+          min-idle: 100
+          max-wait: 500ms
+      timeout: 3000ms
+  
+  cloud:
+    nacos:
+      discovery:
+        server-addr: nacos:8848
+        namespace: public
+        group: DEFAULT_GROUP
+        port: 8083  # 明确指定注册到Nacos的端口
+
+  # 邮件配置 (QQ邮箱)
+  mail:
+    host: smtp.qq.com
+    port: 465
+    username: 1497677635@qq.com
+    password: ansauowdpzdfjhfe
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          ssl:
+            enable: true
+          socketFactory:
+            port: 465
+            class: javax.net.ssl.SSLSocketFactory
+            fallback: false
+
+logging:
+  level:
+    root: WARN
+    com.wsj.seckill: INFO
+    org.springframework: WARN
+    org.springframework.data.redis: WARN
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+
+# 自定义业务配置
+auth:
+  password:
+    strength: 4
+
+mail:
+  from: 1497677635@qq.com
+  from-name: 秒杀系统
+
+# Dubbo 配置
+dubbo:
+  application:
+    name: auth-service
+    # register-mode: interface  # 仅注册接口，不注册应用实例，避免与 Spring Cloud 冲突
+  protocol:
+    name: dubbo
+    port: 20880
+    threadpool: fixed
+    threads: 3000
+    iothreads: 64
+    dispatcher: all
+  provider:
+    threads: 4000
+    executes: 20000
+#    optimizer: org.apache.dubbo.common.serialize.kryo.KryoSerialization
+    buffer-size: 16384
+  provider:
+    timeout: 3000
+    retries: 0
+    threads: 3000
+    executes: 10000
+    payload: 8388608
+  consumer:
+    check: false
+    timeout: 10000
+    retries: 0
+    loadbalance: shortestresponse
+    async: true
+    connections: 500
+    actives: 10000
+  registry:
+    address: nacos://nacos:8848?username=nacos&password=nacos
+    group: DEFAULT_GROUP
+    parameters:
+      namespace: public
